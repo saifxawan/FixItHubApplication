@@ -1,0 +1,126 @@
+@page "/sync"
+@attribute [Authorize]
+@inject ApiClientService Api
+@inject LocalSyncService SyncService
+@inject ITokenStorageService Storage
+@inject IConnectivityService Connectivity
+
+<div class="page-head">
+    <div>
+        <h1>Offline sync</h1>
+        <p>Queued drafts and work notes waiting to reach the server.</p>
+    </div>
+    <button class="btn btn-primary" @onclick="SyncNow" disabled="@(_isSyncing || !Connectivity.IsOnline)">
+        @(_isSyncing ? "Syncing..." : "Sync now")
+    </button>
+</div>
+
+<AlertBox Message="@_message" Type="@_messageType" OnDismissed="() => _message = null" />
+
+<div class="mb-3 text-muted small">
+    Last synchronized: @(_lastSync.HasValue ? _lastSync.Value.ToLocalTime().ToString("g") : "Never")
+    • Connection: @Connectivity.ConnectionStatusText
+</div>
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+@if (!_isLoading)
+{
+    @if (!_items.Any())
+    {
+        <div class="empty-state">No queued operations for your account.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover bg-white shadow-sm rounded">
+                <thead class="table-light">
+                    <tr>
+                        <th>Operation ID</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Retries</th>
+                        <th>Error / Conflict</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _items)
+                    {
+                        <tr>
+                            <td><code>@item.OperationId.ToString()[..8]...</code></td>
+                            <td>@item.OperationType</td>
+                            <td><span class="badge @StatusBadge(item.SyncStatus)">@item.SyncStatus</span></td>
+                            <td>@item.RetryCount</td>
+                            <td class="small text-danger">@item.LastError</td>
+                            <td>
+                                @if (item.SyncStatus is SyncStatus.Failed or SyncStatus.Conflict)
+                                {
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => Retry(item.OperationId)">Retry</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private string _userId = string.Empty;
+    private List<Models.SyncQueueItem> _items = [];
+    private DateTime? _lastSync;
+    private bool _isLoading = true;
+    private bool _isSyncing;
+    private string? _message;
+    private AlertBox.AlertType _messageType = AlertBox.AlertType.Info;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await Storage.GetUserIdAsync() ?? string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _items = await SyncService.GetQueueItemsAsync(_userId);
+            _lastSync = await SyncService.GetLastSyncTimeAsync(_userId);
+        }
+        finally { _isLoading = false; }
+    }
+
+    private async Task SyncNow()
+    {
+        _isSyncing = true;
+        _message = null;
+        try
+        {
+            var (synced, conflicts, failed) = await SyncService.SyncNowAsync(_userId, req => Api.SyncOperationsAsync(req));
+            _message = $"Sync finished: {synced} synced, {conflicts} conflicts, {failed} failed.";
+            _messageType = conflicts > 0 || failed > 0 ? AlertBox.AlertType.Warning : AlertBox.AlertType.Success;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isSyncing = false; }
+    }
+
+    private async Task Retry(Guid opId)
+    {
+        await SyncService.RetryItemAsync(opId, _userId);
+        await LoadAsync();
+    }
+
+    private static string StatusBadge(SyncStatus s) => s switch
+    {
+        SyncStatus.Synced => "bg-success",
+        SyncStatus.Conflict => "bg-danger",
+        SyncStatus.Failed => "bg-warning text-dark",
+        SyncStatus.Syncing => "bg-info text-dark",
+        _ => "bg-secondary"
+    };
+}
+

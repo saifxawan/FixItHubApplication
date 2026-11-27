@@ -1,0 +1,244 @@
+@page "/"
+@page "/dashboard"
+@attribute [Authorize]
+@inject ApiClientService Api
+@inject LocalSyncService SyncService
+@inject ITokenStorageService Storage
+@inject IConnectivityService Connectivity
+@inject NavigationManager Nav
+
+<div class="page-head">
+    <div>
+        <h1>Maintenance</h1>
+        <p>Welcome back, <strong>@_displayName</strong> · @string.Join(", ", _roles)</p>
+    </div>
+    <div class="page-actions">
+        <SyncStatusBadge PendingCount="@_pendingCount" LastSyncUtc="@_lastSync" IsSyncing="@_isSyncing" OnSyncNow="SyncNow" />
+        @if (_roles.Contains("Resident"))
+        {
+            <a class="btn btn-primary" href="/resident/requests/new">Add request</a>
+        }
+        @if (_roles.Contains("Coordinator"))
+        {
+            <a class="btn btn-outline-primary" href="/coordinator/requests">All requests</a>
+            <a class="btn btn-primary" href="/coordinator/reports">Reports</a>
+        }
+        @if (_roles.Contains("Technician"))
+        {
+            <a class="btn btn-primary" href="/technician/requests">My assignments</a>
+        }
+    </div>
+</div>
+
+@if (_isOfflineData)
+{
+    <AlertBox Message="@($"Showing cached data. Last sync: {(_lastSync?.ToLocalTime().ToString("g") ?? "Never")}")"
+              Type="AlertBox.AlertType.Warning" Dismissible="false" />
+}
+
+<AlertBox Message="@_error" Type="AlertBox.AlertType.Error" OnDismissed="() => _error = null" />
+
+<LoadingSpinner IsLoading="@_isLoading" Label="Loading dashboard..." />
+
+@if (!_isLoading)
+{
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-ico mint">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+            </div>
+            <div>
+                <div class="stat-value">@_requests.Count</div>
+                <div class="stat-label">Total maintenance</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-ico amber">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
+            </div>
+            <div>
+                <div class="stat-value">@_requests.Count(r => r.Status == RequestStatus.InProgress)</div>
+                <div class="stat-label">In progress</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-ico sky">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/></svg>
+            </div>
+            <div>
+                <div class="stat-value">@_requests.Count(r => r.Status == RequestStatus.Submitted)</div>
+                <div class="stat-label">Submitted</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-ico violet">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 12l4 4 8-8"/></svg>
+            </div>
+            <div>
+                <div class="stat-value">@_requests.Count(r => r.Status == RequestStatus.Completed)</div>
+                <div class="stat-label">Completed</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="dash-grid">
+        <div class="panel">
+            <div class="panel-head">
+                <h2>Requests opened</h2>
+                <div class="legend"><span><i></i>Last 6 months</span></div>
+            </div>
+            <svg class="trend-chart" viewBox="0 0 560 168" preserveAspectRatio="none" role="img" aria-label="Requests opened over the last six months">
+                <polygon class="area" points="@ChartArea"></polygon>
+                <polyline class="line" points="@ChartLine"></polyline>
+            </svg>
+            <div class="trend-labels">
+                @foreach (var point in Trend)
+                {
+                    <span>@point.Label</span>
+                }
+            </div>
+        </div>
+        <div class="panel">
+            <div class="panel-head">
+                <h2>Maintenance in categories</h2>
+            </div>
+            @if (!CategoryChips.Any())
+            {
+                <p class="text-muted mb-0">Categories appear once requests are loaded.</p>
+            }
+            else
+            {
+                <div class="chip-row">
+                    @foreach (var chip in CategoryChips)
+                    {
+                        <div class="cat-chip">
+                            <div class="mark tone-@(chip.Tone % 6)">@chip.Name[..1]</div>
+                            <div>
+                                <strong>@chip.Name</strong>
+                                <span>@chip.Count.ToString("000")</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="panel-head">
+        <h2>Recent requests</h2>
+    </div>
+    @if (!_requests.Any())
+    {
+        <div class="empty-state">No requests found.</div>
+    }
+    else
+    {
+        <RequestTable Requests="_requests.Take(8)" OnOpen="OpenDetails" />
+    }
+}
+
+@code {
+    private string _userId = string.Empty;
+    private string _displayName = string.Empty;
+    private IReadOnlyList<string> _roles = [];
+    private List<RequestSummaryResponse> _requests = [];
+    private int _pendingCount;
+    private DateTime? _lastSync;
+    private bool _isLoading = true;
+    private bool _isSyncing;
+    private bool _isOfflineData;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await Storage.GetUserIdAsync() ?? string.Empty;
+        _displayName = await Storage.GetDisplayNameAsync() ?? "User";
+        _roles = await Storage.GetRolesAsync();
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        _isOfflineData = false;
+        try
+        {
+            _pendingCount = await SyncService.GetPendingCountAsync(_userId);
+            _lastSync = await SyncService.GetLastSyncTimeAsync(_userId);
+
+            if (Connectivity.IsOnline)
+            {
+                _requests = await Api.GetRequestsAsync();
+                await SyncService.CacheSummariesAsync(_userId, _requests);
+                _lastSync = await SyncService.GetLastSyncTimeAsync(_userId);
+            }
+            else
+            {
+                _requests = await SyncService.GetCachedSummariesAsync(_userId);
+                _isOfflineData = true;
+            }
+        }
+        catch
+        {
+            _requests = await SyncService.GetCachedSummariesAsync(_userId);
+            _isOfflineData = true;
+        }
+        finally { _isLoading = false; }
+    }
+
+    private async Task SyncNow()
+    {
+        _isSyncing = true;
+        try
+        {
+            await SyncService.SyncNowAsync(_userId, req => Api.SyncOperationsAsync(req));
+            await LoadDataAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _isSyncing = false; }
+    }
+
+    private void OpenDetails(Guid id) => Nav.NavigateTo($"/requests/{id}");
+
+    private IReadOnlyList<(string Label, int Count)> Trend
+    {
+        get
+        {
+            var start = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1).AddMonths(-5);
+            return Enumerable.Range(0, 6).Select(i =>
+            {
+                var month = start.AddMonths(i);
+                var count = _requests.Count(r => r.CreatedAtUtc.Year == month.Year && r.CreatedAtUtc.Month == month.Month);
+                return (month.ToString("MMM"), count);
+            }).ToList();
+        }
+    }
+
+    private string ChartLine
+    {
+        get
+        {
+            var data = Trend.Select(t => t.Count).ToArray();
+            var max = Math.Max(1, data.Length == 0 ? 1 : data.Max());
+            const double width = 560;
+            const double top = 18;
+            const double bottom = 148;
+            var step = data.Length <= 1 ? 0 : width / (data.Length - 1);
+            return string.Join(" ", data.Select((count, index) =>
+            {
+                var x = index * step;
+                var y = bottom - (count / (double)max) * (bottom - top);
+                return $"{x:0.#},{y:0.#}";
+            }));
+        }
+    }
+
+    private string ChartArea => $"0,148 {ChartLine} 560,148";
+
+    private IEnumerable<(string Name, int Count, int Tone)> CategoryChips =>
+        _requests.GroupBy(r => string.IsNullOrWhiteSpace(r.CategoryName) ? "Other" : r.CategoryName)
+            .OrderByDescending(g => g.Count())
+            .Take(6)
+            .Select((g, index) => (g.Key, g.Count(), index));
+}
+

@@ -1,0 +1,56 @@
+@page "/technician/requests"
+@attribute [Authorize(Roles = "Technician")]
+@inject ApiClientService Api
+@inject LocalSyncService SyncService
+@inject ITokenStorageService Storage
+@inject IConnectivityService Connectivity
+@inject NavigationManager Nav
+
+<div class="page-head">
+    <div>
+        <h1>Assignments</h1>
+        <p>Work assigned to you. Open a request to start, update, or complete it.</p>
+    </div>
+</div>
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+@if (!_isLoading)
+{
+    @if (!_requests.Any())
+    {
+        <div class="empty-state">No assignments found.</div>
+    }
+    else
+    {
+        <RequestTable Requests="_requests" OnOpen="@(id => Nav.NavigateTo($"/technician/requests/{id}"))" />
+    }
+}
+
+@code {
+    private string _userId = string.Empty;
+    private List<RequestSummaryResponse> _requests = [];
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await Storage.GetUserIdAsync() ?? string.Empty;
+        var displayName = await Storage.GetDisplayNameAsync();
+        try
+        {
+            if (Connectivity.IsOnline)
+            {
+                var all = await Api.GetRequestsAsync();
+                _requests = all.Where(r => r.TechnicianDisplayName == displayName).ToList();
+                await SyncService.CacheSummariesAsync(_userId, _requests);
+            }
+            else
+            {
+                _requests = await SyncService.GetCachedSummariesAsync(_userId);
+            }
+        }
+        catch { _requests = await SyncService.GetCachedSummariesAsync(_userId); }
+        finally { _isLoading = false; }
+    }
+}
+

@@ -1,0 +1,26 @@
+@if (Technicians == null || !Technicians.Any())
+{
+    <p class="text-muted small mb-0">No eligible available technicians found for this category.</p>
+}
+else
+{
+    <div class="list-group">
+        @foreach (var tech in Technicians)
+        {
+            <button type="button"
+                    class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                    @onclick="() => OnSelect.InvokeAsync(tech.TechnicianProfileId)">
+                <div>
+                    <div class="fw-semibold">@tech.DisplayName</div>
+                    <small class="text-muted">@string.Join(", ", tech.Categories.Select(c => c.CategoryName))</small>
+                </div>
+                <span class="badge bg-success">Available</span>
+            </button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public IEnumerable<EligibleTechnicianResponse>? Technicians { get; set; }
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
+}

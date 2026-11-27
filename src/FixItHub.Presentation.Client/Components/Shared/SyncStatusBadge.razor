@@ -1,0 +1,18 @@
+<div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-light border">
+    <span class="badge @(PendingCount > 0 ? "bg-warning text-dark" : "bg-success")">
+        @PendingCount pending
+    </span>
+    <small class="text-muted">
+        Last sync: @(LastSyncUtc.HasValue ? LastSyncUtc.Value.ToLocalTime().ToString("HH:mm") : "Never")
+    </small>
+    <button class="btn btn-sm btn-link p-0 text-decoration-none fw-semibold" @onclick="OnSyncNow" disabled="@IsSyncing">
+        @(IsSyncing ? "Syncing..." : "Sync Now")
+    </button>
+</div>
+
+@code {
+    [Parameter] public int PendingCount { get; set; }
+    [Parameter] public DateTime? LastSyncUtc { get; set; }
+    [Parameter] public bool IsSyncing { get; set; }
+    [Parameter] public EventCallback OnSyncNow { get; set; }
+}

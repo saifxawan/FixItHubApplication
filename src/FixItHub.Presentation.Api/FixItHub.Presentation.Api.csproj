@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="7.3.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FixItHub.Domain\FixItHub.Domain.csproj" />
+    <ProjectReference Include="..\FixItHub.Application\FixItHub.Application.csproj" />
+    <ProjectReference Include="..\FixItHub.Infrastructure\FixItHub.Infrastructure.csproj" />
+    <ProjectReference Include="..\FixItHub.Contracts\FixItHub.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

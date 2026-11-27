@@ -1,0 +1,78 @@
+@page "/coordinator/reports"
+@attribute [Authorize(Roles = "Coordinator")]
+@inject ApiClientService Api
+
+<div class="page-head">
+    <div>
+        <h1>Reports</h1>
+        <p>Workload across status, category, and technician.</p>
+    </div>
+</div>
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+@if (!_isLoading && _overview != null)
+{
+    <div class="stat-grid report-stats">
+        <div class="stat-card"><div><div class="stat-value">@_overview.TotalRequests</div><div class="stat-label">Total</div></div></div>
+        <div class="stat-card"><div><div class="stat-value">@_overview.SubmittedCount</div><div class="stat-label">Submitted</div></div></div>
+        <div class="stat-card"><div><div class="stat-value">@_overview.AssignedCount</div><div class="stat-label">Assigned</div></div></div>
+        <div class="stat-card"><div><div class="stat-value">@_overview.InProgressCount</div><div class="stat-label">In progress</div></div></div>
+        <div class="stat-card"><div><div class="stat-value">@_overview.CompletedCount</div><div class="stat-label">Completed</div></div></div>
+        <div class="stat-card"><div><div class="stat-value">@_overview.TotalMinutesRecorded</div><div class="stat-label">Minutes</div></div></div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-md-6">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white fw-bold">Requests by Category</div>
+                <div class="card-body p-0">
+                    <table class="table mb-0">
+                        <thead class="table-light"><tr><th>Category</th><th>Total</th><th>Completed</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in _byCategory)
+                            {
+                                <tr><td>@c.CategoryName</td><td>@c.TotalRequests</td><td>@c.CompletedRequests</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white fw-bold">Completed Requests by Technician</div>
+                <div class="card-body p-0">
+                    <table class="table mb-0">
+                        <thead class="table-light"><tr><th>Technician</th><th>Completed</th><th>Minutes</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in _byTech)
+                            {
+                                <tr><td>@t.DisplayName</td><td>@t.CompletedRequests</td><td>@t.TotalMinutesRecorded</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private ReportOverviewResponse? _overview;
+    private List<CategoryReportItem> _byCategory = [];
+    private List<TechnicianReportItem> _byTech = [];
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _overview = await Api.GetOverviewReportAsync();
+            _byCategory = await Api.GetCategoryReportAsync();
+            _byTech = await Api.GetTechnicianReportAsync();
+        }
+        finally { _isLoading = false; }
+    }
+}
+

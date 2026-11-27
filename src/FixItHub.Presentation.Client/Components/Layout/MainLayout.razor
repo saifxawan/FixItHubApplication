@@ -1,0 +1,55 @@
+﻿@inherits LayoutComponentBase
+@inject ApiClientService Api
+@inject NavigationManager Nav
+@inject IConnectivityService Connectivity
+@inject INativeNavigationService NativeNav
+
+<div class="page">
+    <aside class="sidebar">
+        <NavMenu />
+    </aside>
+
+    <section class="workspace">
+        <header class="topbar">
+            <div class="conn-pill">
+                <span class="conn-dot @(Connectivity.IsOnline ? "" : "off")"></span>
+                @Connectivity.ConnectionStatusText
+            </div>
+            <div class="topbar-actions">
+                <button class="ghost-btn" @onclick="() => NativeNav.OpenDiagnosticsAsync()">Diagnostics</button>
+                <AuthorizeView>
+                    <Authorized>
+                        <div class="user-chip">
+                            <span class="avatar">@Initials(context.User.Identity?.Name)</span>
+                            <span>@context.User.Identity?.Name</span>
+                        </div>
+                        <button class="ghost-btn danger" @onclick="HandleLogout">Log out</button>
+                    </Authorized>
+                    <NotAuthorized>
+                        <a class="btn btn-primary btn-sm" href="/login">Sign in</a>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </header>
+
+        <article class="content">
+            @Body
+        </article>
+    </section>
+</div>
+
+@code {
+    private async Task HandleLogout()
+    {
+        await Api.LogoutAsync();
+        Nav.NavigateTo("/login", replace: true);
+    }
+
+    private static string Initials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "U";
+        var parts = name.Split(new[] { ' ', '@', '.' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) return parts[0][..1].ToUpperInvariant();
+        return string.Concat(parts[0][0], parts[1][0]).ToUpperInvariant();
+    }
+}

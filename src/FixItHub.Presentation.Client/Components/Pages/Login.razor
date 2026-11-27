@@ -1,0 +1,68 @@
+@page "/login"
+@layout AuthLayout
+@inject ApiClientService Api
+@inject NavigationManager Nav
+
+<div class="auth-card">
+            <h2>Sign in</h2>
+            <p class="text-muted mb-4">Use your FixItHub account to continue.</p>
+
+            <AlertBox Message="@_error" Type="AlertBox.AlertType.Error" OnDismissed="() => _error = null" />
+
+            <EditForm Model="_model" OnValidSubmit="HandleLogin">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <InputText class="form-control" @bind-Value="_model.Email" placeholder="name@fixithub.local" />
+                    <ValidationMessage For="() => _model.Email" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Password</label>
+                    <InputText type="password" class="form-control" @bind-Value="_model.Password" />
+                    <ValidationMessage For="() => _model.Password" />
+                </div>
+                <button type="submit" class="btn btn-primary w-100" disabled="@_isBusy">
+                    @(_isBusy ? "Signing in..." : "Sign In")
+                </button>
+            </EditForm>
+
+            <div class="demo-box mt-4">
+                <div class="fw-semibold mb-1">Demo accounts</div>
+                <div>Coordinator: <code>coordinator@fixithub.local</code> / <code>Coord@1234!</code></div>
+                <div>Technician: <code>john.plumber@fixithub.local</code> / <code>Tech@1234!</code></div>
+                <div>Resident: <code>alice@fixithub.local</code> / <code>Resident@1234!</code></div>
+            </div>
+
+            <div class="text-center mt-3">
+                <a href="/register">New resident? Create an account</a>
+            </div>
+</div>
+
+@code {
+    private sealed class LoginModel
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Password { get; set; } = string.Empty;
+    }
+
+    private readonly LoginModel _model = new();
+    private string? _error;
+    private bool _isBusy;
+
+    private async Task HandleLogin()
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            await Api.LoginAsync(new LoginRequest(_model.Email, _model.Password));
+            Nav.NavigateTo("/dashboard", replace: true);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _isBusy = false; }
+    }
+}
+

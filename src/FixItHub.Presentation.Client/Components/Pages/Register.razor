@@ -1,0 +1,84 @@
+@page "/register"
+@layout AuthLayout
+@inject ApiClientService Api
+@inject NavigationManager Nav
+
+<div class="auth-card">
+            <h2>Create a resident account</h2>
+            <p class="text-muted mb-4">Registration is for residents. Coordinators and technicians are provisioned separately.</p>
+
+            <AlertBox Message="@_error" Type="AlertBox.AlertType.Error" OnDismissed="() => _error = null" />
+
+            <EditForm Model="_model" OnValidSubmit="HandleRegister">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label class="form-label">Display Name</label>
+                    <InputText class="form-control" @bind-Value="_model.DisplayName" />
+                    <ValidationMessage For="() => _model.DisplayName" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <InputText class="form-control" @bind-Value="_model.Email" />
+                    <ValidationMessage For="() => _model.Email" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Phone (optional)</label>
+                    <InputText class="form-control" @bind-Value="_model.PhoneNumber" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Password</label>
+                    <InputText type="password" class="form-control" @bind-Value="_model.Password" />
+                    <ValidationMessage For="() => _model.Password" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Confirm Password</label>
+                    <InputText type="password" class="form-control" @bind-Value="_model.ConfirmPassword" />
+                    <ValidationMessage For="() => _model.ConfirmPassword" />
+                </div>
+                <button type="submit" class="btn btn-primary w-100" disabled="@_isBusy">
+                    @(_isBusy ? "Registering..." : "Create Account")
+                </button>
+            </EditForm>
+
+            <div class="text-center mt-3">
+                <a href="/login">Already have an account? Sign in</a>
+            </div>
+</div>
+
+@code {
+    private sealed class RegisterModel
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 2)]
+        public string DisplayName { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        public string? PhoneNumber { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.MinLength(6)]
+        public string Password { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+
+    private readonly RegisterModel _model = new();
+    private string? _error;
+    private bool _isBusy;
+
+    private async Task HandleRegister()
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            await Api.RegisterAsync(new RegisterRequest(
+                _model.DisplayName, _model.Email, _model.PhoneNumber, _model.Password, _model.ConfirmPassword));
+            Nav.NavigateTo("/dashboard", replace: true);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _isBusy = false; }
+    }
+}
+

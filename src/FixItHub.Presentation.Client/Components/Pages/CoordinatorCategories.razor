@@ -1,0 +1,140 @@
+@page "/coordinator/categories"
+@attribute [Authorize(Roles = "Coordinator")]
+@inject ApiClientService Api
+
+<div class="page-head">
+    <div>
+        <h1>Categories</h1>
+        <p>Service types residents can choose when they open a request.</p>
+    </div>
+</div>
+
+<AlertBox Message="@_message" Type="@_messageType" OnDismissed="() => _message = null" />
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+        <h6 class="fw-bold mb-2">@(_editingId.HasValue ? "Edit Category" : "Create Category")</h6>
+        <div class="row g-2">
+            <div class="col-md-4"><input class="form-control" placeholder="Category name" @bind="_name" /></div>
+            <div class="col-md-5"><input class="form-control" placeholder="Description" @bind="_description" /></div>
+            <div class="col-md-3 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_isBusy">
+                    @(_editingId.HasValue ? "Update" : "Add")
+                </button>
+                @if (_editingId.HasValue)
+                {
+                    <button class="btn btn-outline-secondary" @onclick="CancelEdit">Cancel</button>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <input class="form-control" placeholder="Filter by name..." value="@_search" @oninput="OnSearchInput" />
+    </div>
+</div>
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+@if (!_isLoading)
+{
+    <div class="table-responsive">
+        <table class="table table-hover bg-white shadow-sm rounded">
+            <thead class="table-light">
+                <tr><th>Name</th><th>Description</th><th>Requests</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var c in _categories)
+                {
+                    <tr>
+                        <td class="fw-semibold">@c.Name</td>
+                        <td>@c.Description</td>
+                        <td>@c.RequestCount</td>
+                        <td><span class="badge @(c.IsActive ? "bg-success" : "bg-secondary")">@(c.IsActive ? "Active" : "Inactive")</span></td>
+                        <td class="d-flex gap-1">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEdit(c)">Edit</button>
+                            <button class="btn btn-sm btn-outline-warning" @onclick="() => ToggleActive(c)">@(c.IsActive ? "Deactivate" : "Activate")</button>
+                            @if (c.RequestCount == 0)
+                            {
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => _deleteTarget = c">Delete</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<ConfirmDialog IsVisible="@(_deleteTarget != null)"
+               Title="Delete Category"
+               Message="@($"Delete category '{_deleteTarget?.Name}'?")"
+               OnConfirmed="ConfirmDelete"
+               OnCancelled="() => _deleteTarget = null" />
+
+@code {
+    private List<CategoryResponse> _categories = [];
+    private string? _search;
+    private int? _editingId;
+    private string _name = string.Empty;
+    private string _description = string.Empty;
+    private CategoryResponse? _deleteTarget;
+    private bool _isLoading = true;
+    private bool _isBusy;
+    private string? _message;
+    private AlertBox.AlertType _messageType = AlertBox.AlertType.Info;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task OnSearchInput(ChangeEventArgs e) { _search = e.Value?.ToString(); await LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try { _categories = await Api.GetCategoriesAsync(new CategoryFilterRequest(_search)); }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isLoading = false; }
+    }
+
+    private void StartEdit(CategoryResponse c) { _editingId = c.Id; _name = c.Name; _description = c.Description; }
+    private void CancelEdit() { _editingId = null; _name = string.Empty; _description = string.Empty; }
+
+    private async Task SaveAsync()
+    {
+        _isBusy = true;
+        _message = null;
+        try
+        {
+            if (_editingId.HasValue) { await Api.UpdateCategoryAsync(_editingId.Value, new UpdateCategoryRequest(_name, _description)); _message = "Category updated."; }
+            else { await Api.CreateCategoryAsync(new CreateCategoryRequest(_name, _description)); _message = "Category created."; }
+            _messageType = AlertBox.AlertType.Success;
+            CancelEdit();
+            await LoadAsync();
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+
+    private async Task ToggleActive(CategoryResponse c)
+    {
+        try { await Api.SetCategoryActivationAsync(c.Id, !c.IsActive); await LoadAsync(); }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (_deleteTarget == null) return;
+        try
+        {
+            await Api.DeleteCategoryAsync(_deleteTarget.Id);
+            _message = "Category deleted.";
+            _messageType = AlertBox.AlertType.Success;
+            _deleteTarget = null;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; _deleteTarget = null; }
+    }
+}
+

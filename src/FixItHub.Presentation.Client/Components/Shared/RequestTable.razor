@@ -1,0 +1,76 @@
+<div class="table-card">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Category</th>
+                <th>Resident</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Technician</th>
+                <th>Opened</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var req in Requests)
+            {
+                <tr>
+                    <td>
+                        <div class="title-cell">@req.Title</div>
+                    </td>
+                    <td>@req.CategoryName</td>
+                    <td>
+                        <div class="who">
+                            <span class="avatar">@Initials(req.ResidentDisplayName)</span>
+                            <span>@req.ResidentDisplayName</span>
+                        </div>
+                    </td>
+                    <td><span class="@PriorityClass(req.Priority)">@req.Priority</span></td>
+                    <td><span class="pill @StatusClass(req.Status)">@StatusLabel(req.Status)</span></td>
+                    <td>@(string.IsNullOrWhiteSpace(req.TechnicianDisplayName) ? "Unassigned" : req.TechnicianDisplayName)</td>
+                    <td>@req.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                    <td>
+                        <button class="linkish" @onclick="() => OnOpen.InvokeAsync(req.Id)">Open</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<RequestSummaryResponse> Requests { get; set; } = [];
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    private static string Initials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "?";
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) return parts[0][..1].ToUpperInvariant();
+        return string.Concat(parts[0][0], parts[^1][0]).ToUpperInvariant();
+    }
+
+    private static string StatusLabel(RequestStatus status) => status switch
+    {
+        RequestStatus.InProgress => "In progress",
+        _ => status.ToString()
+    };
+
+    private static string StatusClass(RequestStatus status) => status switch
+    {
+        RequestStatus.Submitted => "pill-submitted",
+        RequestStatus.Assigned => "pill-assigned",
+        RequestStatus.InProgress => "pill-progress",
+        RequestStatus.Completed => "pill-done",
+        RequestStatus.Cancelled => "pill-cancel",
+        _ => "pill-submitted"
+    };
+
+    private static string PriorityClass(RequestPriority priority) => priority switch
+    {
+        RequestPriority.High => "pri pri-high",
+        RequestPriority.Low => "pri pri-low",
+        _ => "pri pri-normal"
+    };
+}

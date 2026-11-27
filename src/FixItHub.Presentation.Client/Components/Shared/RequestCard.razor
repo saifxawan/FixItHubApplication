@@ -1,0 +1,43 @@
+<div class="card shadow-sm h-100 border-0">
+    <div class="card-body d-flex flex-column">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+            <span class="pill @StatusBadgeClass">@Request.Status</span>
+            <span class="@PriorityBadgeClass">@Request.Priority</span>
+        </div>
+        <h6 class="card-title fw-bold mb-1">@Request.Title</h6>
+        <p class="text-muted small mb-2">@Request.CategoryName • @Request.ResidentDisplayName</p>
+        @if (!string.IsNullOrWhiteSpace(Request.TechnicianDisplayName))
+        {
+            <p class="small text-primary mb-2">Assigned: @Request.TechnicianDisplayName</p>
+        }
+        <div class="mt-auto pt-2 d-flex justify-content-between align-items-center border-top">
+            <small class="text-muted">@Request.CreatedAtUtc.ToLocalTime().ToString("MMM dd, HH:mm")</small>
+            <button class="btn btn-sm btn-outline-primary" @onclick="() => OnOpenDetails.InvokeAsync(Request.Id)">
+                Details
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RequestSummaryResponse Request { get; set; } = default!;
+    [Parameter] public EventCallback<Guid> OnOpenDetails { get; set; }
+
+    private string StatusBadgeClass => Request.Status switch
+    {
+        RequestStatus.Submitted => "pill-submitted",
+        RequestStatus.Assigned => "pill-assigned",
+        RequestStatus.InProgress => "pill-progress",
+        RequestStatus.Completed => "pill-done",
+        RequestStatus.Cancelled => "pill-cancel",
+        _ => "pill-submitted"
+    };
+
+    private string PriorityBadgeClass => Request.Priority switch
+    {
+        RequestPriority.High => "pri pri-high",
+        RequestPriority.Low => "pri pri-low",
+        _ => "pri pri-normal"
+    };
+}
+

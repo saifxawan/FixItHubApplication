@@ -1,0 +1,82 @@
+﻿@inject INativeNavigationService NativeNav
+
+<div class="brand">
+    <span class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 18 18" fill="none">
+            <rect x="1" y="10" width="4" height="7" rx="1" fill="white"/>
+            <rect x="7" y="6" width="4" height="11" rx="1" fill="white"/>
+            <rect x="13" y="2" width="4" height="15" rx="1" fill="white"/>
+        </svg>
+    </span>
+    <div>
+        <div class="brand-name">FixItHub</div>
+        <div class="brand-sub">Maintenance</div>
+    </div>
+</div>
+
+<div class="nav-scrollable">
+    <nav class="side-nav">
+        <AuthorizeView>
+            <Authorized>
+                <NavLink class="side-link" href="/dashboard" Match="NavLinkMatch.All">
+                    <span class="ico">⌂</span> Overview
+                </NavLink>
+
+                @if (context.User.IsInRole("Resident"))
+                {
+                    <div class="nav-label">Resident</div>
+                    <NavLink class="side-link" href="/resident/requests">
+                        <span class="ico">☰</span> My Requests
+                    </NavLink>
+                    <NavLink class="side-link" href="/resident/requests/new">
+                        <span class="ico">＋</span> New Request
+                    </NavLink>
+                }
+
+                @if (context.User.IsInRole("Technician"))
+                {
+                    <div class="nav-label">Technician</div>
+                    <NavLink class="side-link" href="/technician/requests">
+                        <span class="ico">⚙</span> Assignments
+                    </NavLink>
+                }
+
+                @if (context.User.IsInRole("Coordinator"))
+                {
+                    <div class="nav-label">Coordinator</div>
+                    <NavLink class="side-link" href="/coordinator/requests">
+                        <span class="ico">☰</span> Requests
+                    </NavLink>
+                    <NavLink class="side-link" href="/coordinator/categories">
+                        <span class="ico">▦</span> Categories
+                    </NavLink>
+                    <NavLink class="side-link" href="/coordinator/technicians">
+                        <span class="ico">☺</span> Technicians
+                    </NavLink>
+                    <NavLink class="side-link" href="/coordinator/reports">
+                        <span class="ico">◔</span> Reports
+                    </NavLink>
+                }
+
+                <div class="nav-label">System</div>
+                <NavLink class="side-link" href="/sync">
+                    <span class="ico">↻</span> Offline Sync
+                </NavLink>
+            </Authorized>
+            <NotAuthorized>
+                <NavLink class="side-link" href="/login">
+                    <span class="ico">→</span> Sign in
+                </NavLink>
+                <NavLink class="side-link" href="/register">
+                    <span class="ico">＋</span> Register
+                </NavLink>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</div>
+
+<div class="side-foot">
+    <button class="side-link side-btn" @onclick="() => NativeNav.OpenDiagnosticsAsync()">
+        <span class="ico">◉</span> Diagnostics
+    </button>
+</div>

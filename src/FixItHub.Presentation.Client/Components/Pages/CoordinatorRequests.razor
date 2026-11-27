@@ -1,0 +1,113 @@
+@page "/coordinator/requests"
+@attribute [Authorize(Roles = "Coordinator")]
+@inject ApiClientService Api
+@inject NavigationManager Nav
+
+<div class="page-head">
+    <div>
+        <h1>All requests</h1>
+        <p>Search, filter, and open any maintenance request.</p>
+    </div>
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-3">
+        <input class="form-control" placeholder="Search title..." value="@_titleSearch" @oninput="OnTitleInput" />
+    </div>
+    <div class="col-md-3">
+        <input class="form-control" placeholder="Search location..." value="@_locationSearch" @oninput="OnLocationInput" />
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="_status" @bind:after="() => LoadAsync()">
+            <option value="">All Statuses</option>
+            @foreach (var s in Enum.GetValues<RequestStatus>())
+            {
+                <option value="@s">@s</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="_categoryId" @bind:after="() => LoadAsync()">
+            <option value="">All Categories</option>
+            @foreach (var c in _categories)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="_priority" @bind:after="() => LoadAsync()">
+            <option value="">All Priorities</option>
+            @foreach (var p in Enum.GetValues<RequestPriority>())
+            {
+                <option value="@p">@p</option>
+            }
+        </select>
+    </div>
+</div>
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+@if (!_isLoading)
+{
+    @if (!_requests.Any())
+    {
+        <div class="empty-state">No matching requests found.</div>
+    }
+    else
+    {
+        <RequestTable Requests="_requests" OnOpen="@(id => Nav.NavigateTo($"/requests/{id}"))" />
+    }
+}
+
+@code {
+    private List<RequestSummaryResponse> _requests = [];
+    private List<CategoryResponse> _categories = [];
+    private string? _titleSearch;
+    private string? _locationSearch;
+    private RequestStatus? _status;
+    private int? _categoryId;
+    private RequestPriority? _priority;
+    private bool _isLoading = true;
+    private CancellationTokenSource? _cts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Api.GetCategoriesAsync();
+        await LoadAsync();
+    }
+
+    private Task OnTitleInput(ChangeEventArgs e)
+    {
+        _titleSearch = e.Value?.ToString();
+        return DebouncedLoadAsync();
+    }
+
+    private Task OnLocationInput(ChangeEventArgs e)
+    {
+        _locationSearch = e.Value?.ToString();
+        return DebouncedLoadAsync();
+    }
+
+    private async Task DebouncedLoadAsync()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        try { await Task.Delay(300, token); await LoadAsync(token); }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task LoadAsync(CancellationToken ct = default)
+    {
+        _isLoading = true;
+        try
+        {
+            _requests = await Api.GetRequestsAsync(new RequestFilterRequest(
+                _titleSearch, _locationSearch, _status, _categoryId, _priority), ct);
+        }
+        catch (OperationCanceledException) { }
+        finally { _isLoading = false; }
+    }
+}
+

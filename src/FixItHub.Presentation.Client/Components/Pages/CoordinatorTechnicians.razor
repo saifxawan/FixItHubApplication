@@ -1,0 +1,144 @@
+@page "/coordinator/technicians"
+@attribute [Authorize(Roles = "Coordinator")]
+@inject ApiClientService Api
+
+<div class="page-head">
+    <div>
+        <h1>Technicians</h1>
+        <p>Availability and the categories each technician can cover.</p>
+    </div>
+</div>
+
+<AlertBox Message="@_message" Type="@_messageType" OnDismissed="() => _message = null" />
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <input class="form-control" placeholder="Search by name..." value="@_nameSearch" @oninput="OnNameInput" />
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="_categoryId" @bind:after="LoadAsync">
+            <option value="">All Categories</option>
+            @foreach (var c in _categories)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="_availabilityFilter" @bind:after="LoadAsync">
+            <option value="">All Availability</option>
+            <option value="true">Available</option>
+            <option value="false">Unavailable</option>
+        </select>
+    </div>
+</div>
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+@if (!_isLoading)
+{
+    @if (!_technicians.Any())
+    {
+        <div class="alert alert-light border text-muted">No technicians found.</div>
+    }
+    else
+    {
+        <div class="row g-3">
+            @foreach (var t in _technicians)
+            {
+                <div class="col-md-6">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <div>
+                                    <h5 class="fw-bold mb-0">@t.DisplayName</h5>
+                                    <small class="text-muted">@t.Email • @(t.PhoneNumber ?? "No phone")</small>
+                                </div>
+                                <span class="badge @(t.IsAvailable ? "bg-success" : "bg-secondary")">
+                                    @(t.IsAvailable ? "Available" : "Unavailable")
+                                </span>
+                            </div>
+
+                            <div class="mb-2">
+                                <small class="fw-semibold d-block mb-1">Skills:</small>
+                                <div class="d-flex flex-wrap gap-2">
+                                    @foreach (var cat in _categories)
+                                    {
+                                        var hasSkill = t.Categories.Any(c => c.CategoryId == cat.Id);
+                                        <button type="button"
+                                                class="btn btn-sm @(hasSkill ? "btn-primary" : "btn-outline-secondary")"
+                                                @onclick="() => ToggleSkill(t, cat.Id)">
+                                            @cat.Name
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+
+                            <button class="btn btn-sm btn-outline-primary mt-2" @onclick="() => ToggleAvailability(t)">
+                                Mark @(t.IsAvailable ? "Unavailable" : "Available")
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private List<TechnicianResponse> _technicians = [];
+    private List<CategoryResponse> _categories = [];
+    private string? _nameSearch;
+    private int? _categoryId;
+    private string? _availabilityFilter;
+    private bool _isLoading = true;
+    private string? _message;
+    private AlertBox.AlertType _messageType = AlertBox.AlertType.Info;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Api.GetCategoriesAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnNameInput(ChangeEventArgs e) { _nameSearch = e.Value?.ToString(); await LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            bool? avail = bool.TryParse(_availabilityFilter, out var b) ? b : null;
+            _technicians = await Api.GetTechniciansAsync(new TechnicianFilterRequest(_nameSearch, _categoryId, avail));
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isLoading = false; }
+    }
+
+    private async Task ToggleAvailability(TechnicianResponse t)
+    {
+        try
+        {
+            await Api.UpdateTechnicianAsync(t.TechnicianProfileId, new UpdateTechnicianRequest(t.DisplayName, t.PhoneNumber, !t.IsAvailable));
+            _message = $"Updated availability for {t.DisplayName}.";
+            _messageType = AlertBox.AlertType.Success;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+    }
+
+    private async Task ToggleSkill(TechnicianResponse t, int categoryId)
+    {
+        try
+        {
+            var current = t.Categories.Select(c => c.CategoryId).ToHashSet();
+            if (!current.Add(categoryId)) current.Remove(categoryId);
+            await Api.UpdateTechnicianCategoriesAsync(t.TechnicianProfileId, current);
+            _message = $"Updated skills for {t.DisplayName}.";
+            _messageType = AlertBox.AlertType.Success;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+    }
+}
+

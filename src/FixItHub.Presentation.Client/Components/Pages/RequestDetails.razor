@@ -1,0 +1,361 @@
+@page "/requests/{Id:guid}"
+@page "/technician/requests/{Id:guid}"
+@attribute [Authorize]
+@inject ApiClientService Api
+@inject LocalSyncService SyncService
+@inject ITokenStorageService Storage
+@inject IConnectivityService Connectivity
+@inject NavigationManager Nav
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+<AlertBox Message="@_message" Type="@_messageType" OnDismissed="() => _message = null" />
+
+@if (!_isLoading && _detail != null)
+{
+    <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+        <div>
+            <h1 class="mb-1">@_detail.Title</h1>
+            <div class="text-muted small">
+                @_detail.CategoryName • @_detail.Location • Submitted by @_detail.ResidentDisplayName
+            </div>
+        </div>
+        <div class="d-flex gap-2 align-items-center">
+            <span class="pill @StatusClass(_detail.Status)">@StatusLabel(_detail.Status)</span>
+            <span class="@PriorityClass(_detail.Priority)">@_detail.Priority</span>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-body">
+                    <h6 class="fw-bold">Description</h6>
+                    <p>@_detail.Description</p>
+                    @if (!string.IsNullOrWhiteSpace(_detail.TechnicianDisplayName))
+                    {
+                        <p class="mb-1"><strong>Assigned Technician:</strong> @_detail.TechnicianDisplayName</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_detail.CompletionSummary))
+                    {
+                        <div class="alert alert-success mt-3 mb-0">
+                            <strong>Completion Summary:</strong> @_detail.CompletionSummary
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <WorkUpdateList Updates="_detail.WorkUpdates" />
+        </div>
+
+        <div class="col-lg-5">
+            @if (_roles.Contains("Resident") && _detail.Status == RequestStatus.Submitted)
+            {
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-body">
+                        <h6 class="fw-bold mb-2">Resident Actions</h6>
+                        @if (!_isEditing)
+                        {
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-outline-primary btn-sm" @onclick="BeginEdit" disabled="@_isBusy">
+                                    Edit Request
+                                </button>
+                                <button class="btn btn-danger btn-sm" @onclick="() => _showCancelConfirm = true" disabled="@_isBusy">
+                                    Cancel Request
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="mb-2">
+                                <label class="form-label small">Title</label>
+                                <input class="form-control form-control-sm" @bind="_editTitle" />
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Location</label>
+                                <input class="form-control form-control-sm" @bind="_editLocation" />
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Priority</label>
+                                <select class="form-select form-select-sm" @bind="_editPriority">
+                                    @foreach (var p in Enum.GetValues<RequestPriority>())
+                                    {
+                                        <option value="@p">@p</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Description</label>
+                                <textarea class="form-control form-control-sm" rows="3" @bind="_editDescription"></textarea>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-primary btn-sm" @onclick="SaveEditAsync" disabled="@_isBusy">Save</button>
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => _isEditing = false" disabled="@_isBusy">Cancel</button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (_roles.Contains("Coordinator") && (_detail.Status == RequestStatus.Submitted || _detail.Status == RequestStatus.Assigned))
+            {
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-body">
+                        <h6 class="fw-bold mb-2">Assign Eligible Technician</h6>
+                        <TechnicianPicker Technicians="_eligibleTechnicians" OnSelect="AssignTechnician" />
+                    </div>
+                </div>
+            }
+
+            @if (_roles.Contains("Technician"))
+            {
+                @if (_detail.Status == RequestStatus.Assigned)
+                {
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-body">
+                            <h6 class="fw-bold mb-2">Start Work</h6>
+                            <button class="btn btn-primary w-100" @onclick="StartWork" disabled="@_isBusy">Start Work</button>
+                        </div>
+                    </div>
+                }
+                else if (_detail.Status == RequestStatus.InProgress)
+                {
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-body">
+                            <h6 class="fw-bold mb-2">Add Work Update</h6>
+                            <div class="mb-2">
+                                <textarea class="form-control" rows="2" placeholder="Work note..." @bind="_note"></textarea>
+                            </div>
+                            <div class="mb-2">
+                                <input type="number" class="form-control" min="0" placeholder="Minutes spent" @bind="_minutes" />
+                            </div>
+                            <button class="btn btn-outline-primary btn-sm w-100" @onclick="AddWorkUpdate" disabled="@_isBusy">
+                                @(Connectivity.IsOnline ? "Post Update" : "Queue Offline Note")
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (_detail.WorkUpdates.Any())
+                    {
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body">
+                                <h6 class="fw-bold mb-2">Complete Request</h6>
+                                <div class="mb-2">
+                                    <textarea class="form-control" rows="2" placeholder="Completion summary..." @bind="_completionSummary"></textarea>
+                                </div>
+                                <div class="mb-2">
+                                    <input class="form-control" placeholder="Final note..." @bind="_finalNote" />
+                                </div>
+                                <div class="mb-2">
+                                    <input type="number" class="form-control" min="0" placeholder="Final minutes" @bind="_finalMinutes" />
+                                </div>
+                                <button class="btn btn-success w-100" @onclick="CompleteWork" disabled="@_isBusy">
+                                    Complete Work
+                                </button>
+                            </div>
+                        </div>
+                    }
+                }
+            }
+        </div>
+    </div>
+}
+
+<ConfirmDialog IsVisible="@_showCancelConfirm"
+               Title="Cancel Request"
+               Message="Are you sure you want to cancel this maintenance request?"
+               OnConfirmed="CancelRequest"
+               OnCancelled="() => _showCancelConfirm = false" />
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private string _userId = string.Empty;
+    private IReadOnlyList<string> _roles = [];
+    private RequestDetailResponse? _detail;
+    private List<EligibleTechnicianResponse> _eligibleTechnicians = [];
+    private bool _isLoading = true;
+    private bool _isBusy;
+    private bool _showCancelConfirm;
+    private bool _isEditing;
+    private string _editTitle = string.Empty;
+    private string _editDescription = string.Empty;
+    private string _editLocation = string.Empty;
+    private RequestPriority _editPriority = RequestPriority.Normal;
+    private string? _message;
+    private AlertBox.AlertType _messageType = AlertBox.AlertType.Info;
+
+    private string _note = string.Empty;
+    private int _minutes = 15;
+    private string _completionSummary = string.Empty;
+    private string _finalNote = "Work completed and verified.";
+    private int _finalMinutes = 15;
+
+    private static string StatusLabel(RequestStatus status) => status switch
+    {
+        RequestStatus.InProgress => "In progress",
+        _ => status.ToString()
+    };
+
+    private static string StatusClass(RequestStatus status) => status switch
+    {
+        RequestStatus.Submitted => "pill-submitted",
+        RequestStatus.Assigned => "pill-assigned",
+        RequestStatus.InProgress => "pill-progress",
+        RequestStatus.Completed => "pill-done",
+        RequestStatus.Cancelled => "pill-cancel",
+        _ => "pill-submitted"
+    };
+
+    private static string PriorityClass(RequestPriority priority) => priority switch
+    {
+        RequestPriority.High => "pri pri-high",
+        RequestPriority.Low => "pri pri-low",
+        _ => "pri pri-normal"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await Storage.GetUserIdAsync() ?? string.Empty;
+        _roles = await Storage.GetRolesAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            if (Connectivity.IsOnline)
+            {
+                _detail = await Api.GetRequestByIdAsync(Id);
+                if (_detail != null)
+                {
+                    await SyncService.CacheDetailAsync(_userId, _detail);
+                    if (_roles.Contains("Coordinator"))
+                        _eligibleTechnicians = await Api.GetEligibleTechniciansAsync(_detail.CategoryId);
+                }
+            }
+            else
+            {
+                _detail = await SyncService.GetCachedDetailAsync(_userId, Id);
+            }
+        }
+        catch (Exception ex)
+        {
+            _detail = await SyncService.GetCachedDetailAsync(_userId, Id);
+            if (_detail == null) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        }
+        finally { _isLoading = false; }
+    }
+
+    private void BeginEdit()
+    {
+        if (_detail == null) return;
+        _editTitle = _detail.Title;
+        _editDescription = _detail.Description;
+        _editLocation = _detail.Location;
+        _editPriority = _detail.Priority;
+        _isEditing = true;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            _detail = await Api.UpdateRequestAsync(Id, new UpdateRequestRequest(_editTitle, _editDescription, _editLocation, _editPriority));
+            _isEditing = false;
+            _message = "Request updated.";
+            _messageType = AlertBox.AlertType.Success;
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+
+    private async Task CancelRequest()
+    {
+        _showCancelConfirm = false;
+        _isBusy = true;
+        try
+        {
+            await Api.CancelRequestAsync(Id);
+            _message = "Request cancelled.";
+            _messageType = AlertBox.AlertType.Success;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+
+    private async Task AssignTechnician(int techId)
+    {
+        _isBusy = true;
+        try
+        {
+            _detail = await Api.AssignTechnicianAsync(Id, techId);
+            _message = "Technician assigned.";
+            _messageType = AlertBox.AlertType.Success;
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+
+    private async Task StartWork()
+    {
+        _isBusy = true;
+        try
+        {
+            _detail = await Api.StartWorkAsync(Id);
+            _message = "Work started.";
+            _messageType = AlertBox.AlertType.Success;
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+
+    private async Task AddWorkUpdate()
+    {
+        if (string.IsNullOrWhiteSpace(_note))
+        {
+            _message = "Note cannot be blank.";
+            _messageType = AlertBox.AlertType.Error;
+            return;
+        }
+        _isBusy = true;
+        try
+        {
+            if (Connectivity.IsOnline)
+            {
+                await Api.AddWorkUpdateAsync(Id, new AddWorkUpdateRequest(_note, _minutes));
+                _note = string.Empty;
+                _message = "Work update added.";
+                _messageType = AlertBox.AlertType.Success;
+                await LoadAsync();
+            }
+            else
+            {
+                await SyncService.EnqueueAsync(_userId, OperationType.AddWorkUpdate, new { RequestId = Id, Note = _note, MinutesSpent = _minutes });
+                _note = string.Empty;
+                _message = "Offline: Work note queued for synchronization.";
+                _messageType = AlertBox.AlertType.Warning;
+            }
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+
+    private async Task CompleteWork()
+    {
+        _isBusy = true;
+        try
+        {
+            _detail = await Api.CompleteWorkAsync(Id, new CompleteRequestRequest(_completionSummary, _finalNote, _finalMinutes));
+            _message = "Request completed.";
+            _messageType = AlertBox.AlertType.Success;
+        }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+}
+

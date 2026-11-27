@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="FixItHub.Presentation.Client.DiagnosticsPage"
+             Title="FixItHub Diagnostics"
+             BackgroundColor="{OnPlatform WinUI=#F4F7F6, Android=#F4F7F6, Default=#F4F7F6}">
+    <ScrollView Padding="24">
+        <VerticalStackLayout Spacing="16" MaximumWidthRequest="640" HorizontalOptions="Center">
+            <Label Text="FixItHub — Native Diagnostics"
+                   FontSize="24"
+                   FontAttributes="Bold"
+                   TextColor="#0F172A" />
+            <Label Text="Native .NET MAUI Page (outside BlazorWebView)"
+                   FontSize="13"
+                   TextColor="#64748B" />
+
+            <Border Stroke="#E6EDF2" StrokeThickness="1" StrokeShape="RoundRectangle 18" BackgroundColor="White" Padding="16">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Application Information" FontAttributes="Bold" FontSize="16" TextColor="#0B8A58" />
+                    <Label x:Name="AppNameLabel" FontSize="14" TextColor="#334155" />
+                    <Label x:Name="PlatformLabel" FontSize="14" TextColor="#334155" />
+                    <Label x:Name="DeviceLabel" FontSize="14" TextColor="#334155" />
+                    <Label x:Name="ConnectivityLabel" FontSize="14" TextColor="#334155" />
+                    <Label x:Name="ApiUrlLabel" FontSize="14" TextColor="#334155" />
+                    <Label x:Name="DbPathLabel" FontSize="13" TextColor="#475569" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Button Text="Return to FixItHub"
+                    Clicked="OnReturnClicked"
+                    BackgroundColor="#12A36B"
+                    TextColor="White"
+                    CornerRadius="12"
+                    HeightRequest="44" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
+

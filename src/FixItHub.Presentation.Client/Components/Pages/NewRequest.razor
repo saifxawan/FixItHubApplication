@@ -1,0 +1,138 @@
+@page "/resident/requests/new"
+@attribute [Authorize(Roles = "Resident")]
+@inject ApiClientService Api
+@inject LocalSyncService SyncService
+@inject ITokenStorageService Storage
+@inject IConnectivityService Connectivity
+@inject NavigationManager Nav
+
+<div class="page-head">
+    <div>
+        <h1>New request</h1>
+        <p>@(Connectivity.IsOnline ? "This is sent to the coordinator immediately." : "You are offline. This will be saved as a draft and synced later.")</p>
+    </div>
+</div>
+
+<AlertBox Message="@_message" Type="@_messageType" OnDismissed="() => _message = null" />
+
+<div class="card border-0 shadow-sm" style="max-width: 640px;">
+    <div class="card-body">
+        <EditForm Model="_model" OnValidSubmit="HandleSubmit">
+            <DataAnnotationsValidator />
+            <div class="mb-3">
+                <label class="form-label">Title</label>
+                <InputText class="form-control" @bind-Value="_model.Title" />
+                <ValidationMessage For="() => _model.Title" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Category</label>
+                <InputSelect class="form-select" @bind-Value="_model.CategoryId">
+                    <option value="0">-- Select Category --</option>
+                    @foreach (var cat in _categories.Where(c => c.IsActive))
+                    {
+                        <option value="@cat.Id">@cat.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => _model.CategoryId" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Location</label>
+                <InputText class="form-control" @bind-Value="_model.Location" placeholder="e.g. Block A, Unit 101" />
+                <ValidationMessage For="() => _model.Location" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Priority</label>
+                <InputSelect class="form-select" @bind-Value="_model.Priority">
+                    @foreach (var p in Enum.GetValues<RequestPriority>())
+                    {
+                        <option value="@p">@p</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Description</label>
+                <InputTextArea class="form-control" rows="4" @bind-Value="_model.Description" />
+                <ValidationMessage For="() => _model.Description" />
+            </div>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary" disabled="@_isBusy">
+                    @(_isBusy ? "Submitting..." : (Connectivity.IsOnline ? "Submit Request" : "Save Offline Draft"))
+                </button>
+                <a class="btn btn-outline-secondary" href="/resident/requests">Cancel</a>
+            </div>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private sealed class NewRequestModel
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(200, MinimumLength = 3)]
+        public string Title { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Range(1, int.MaxValue, ErrorMessage = "Please select a category.")]
+        public int CategoryId { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(300, MinimumLength = 2)]
+        public string Location { get; set; } = string.Empty;
+
+        public RequestPriority Priority { get; set; } = RequestPriority.Normal;
+
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(2000, MinimumLength = 10)]
+        public string Description { get; set; } = string.Empty;
+    }
+
+    private readonly NewRequestModel _model = new();
+    private List<CategoryResponse> _categories = [];
+    private string? _message;
+    private AlertBox.AlertType _messageType = AlertBox.AlertType.Info;
+    private bool _isBusy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (Connectivity.IsOnline)
+            {
+                _categories = await Api.GetCategoriesAsync(new CategoryFilterRequest(IsActive: true));
+                await SyncService.CacheCategoriesAsync(_categories);
+            }
+            else
+            {
+                _categories = await SyncService.GetCachedCategoriesAsync();
+            }
+        }
+        catch { _categories = await SyncService.GetCachedCategoriesAsync(); }
+    }
+
+    private async Task HandleSubmit()
+    {
+        _isBusy = true;
+        _message = null;
+        var req = new CreateRequestRequest(_model.Title, _model.Description, _model.Location, _model.CategoryId, _model.Priority);
+        try
+        {
+            if (Connectivity.IsOnline)
+            {
+                var created = await Api.CreateRequestAsync(req);
+                Nav.NavigateTo($"/requests/{created.Id}");
+                return;
+            }
+            await SaveOfflineAsync(req);
+        }
+        catch (HttpRequestException) { await SaveOfflineAsync(req); }
+        catch (Exception ex) { _message = ex.Message; _messageType = AlertBox.AlertType.Error; }
+        finally { _isBusy = false; }
+    }
+
+    private async Task SaveOfflineAsync(CreateRequestRequest req)
+    {
+        var userId = await Storage.GetUserIdAsync() ?? string.Empty;
+        var name = await Storage.GetDisplayNameAsync() ?? "Resident";
+        var catName = _categories.FirstOrDefault(c => c.Id == req.CategoryId)?.Name ?? "Category";
+        await SyncService.EnqueueDraftRequestAsync(userId, name, req, catName);
+        _message = "Offline: Request saved as a local draft and queued for synchronization.";
+        _messageType = AlertBox.AlertType.Warning;
+    }
+}
+

@@ -1,0 +1,93 @@
+@page "/resident/requests"
+@attribute [Authorize(Roles = "Resident")]
+@inject ApiClientService Api
+@inject LocalSyncService SyncService
+@inject ITokenStorageService Storage
+@inject IConnectivityService Connectivity
+@inject NavigationManager Nav
+
+<div class="page-head">
+    <div>
+        <h1>My requests</h1>
+        <p>Track the maintenance you have reported.</p>
+    </div>
+    <a class="btn btn-primary" href="/resident/requests/new">Add request</a>
+</div>
+
+<AlertBox Message="@_error" Type="AlertBox.AlertType.Error" OnDismissed="() => _error = null" />
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <input class="form-control" placeholder="Search title..." value="@_titleSearch" @oninput="OnTitleInput" />
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="_statusFilter" @bind:after="() => LoadAsync()">
+            <option value="">All Statuses</option>
+            @foreach (var s in Enum.GetValues<RequestStatus>())
+            {
+                <option value="@s">@s</option>
+            }
+        </select>
+    </div>
+</div>
+
+<LoadingSpinner IsLoading="@_isLoading" />
+
+@if (!_isLoading)
+{
+    @if (!_requests.Any())
+    {
+        <div class="empty-state">No requests found.</div>
+    }
+    else
+    {
+        <RequestTable Requests="_requests" OnOpen="@(id => Nav.NavigateTo($"/requests/{id}"))" />
+    }
+}
+
+@code {
+    private string _userId = string.Empty;
+    private List<RequestSummaryResponse> _requests = [];
+    private string? _titleSearch;
+    private RequestStatus? _statusFilter;
+    private bool _isLoading = true;
+    private string? _error;
+    private CancellationTokenSource? _searchCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await Storage.GetUserIdAsync() ?? string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task OnTitleInput(ChangeEventArgs e)
+    {
+        _titleSearch = e.Value?.ToString();
+        _searchCts?.Cancel();
+        _searchCts = new CancellationTokenSource();
+        var token = _searchCts.Token;
+        try { await Task.Delay(300, token); await LoadAsync(token); }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task LoadAsync(CancellationToken ct = default)
+    {
+        _isLoading = true;
+        try
+        {
+            if (Connectivity.IsOnline)
+            {
+                _requests = await Api.GetRequestsAsync(new RequestFilterRequest(TitleSearch: _titleSearch, Status: _statusFilter), ct);
+                await SyncService.CacheSummariesAsync(_userId, _requests);
+            }
+            else
+            {
+                _requests = await SyncService.GetCachedSummariesAsync(_userId);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch { _requests = await SyncService.GetCachedSummariesAsync(_userId); }
+        finally { _isLoading = false; }
+    }
+}
+
